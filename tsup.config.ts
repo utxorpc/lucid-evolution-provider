@@ -9,9 +9,9 @@ export default defineConfig({
   clean: true,
   outDir: "lib",
   external: [
-    "@anastasia-labs/cardano-multiplatform-lib-nodejs",
     "@lucid-evolution/core-types",
     "@lucid-evolution/core-utils",
+    "@lucid-evolution/lucid",
     "@lucid-evolution/utils",
     "@utxorpc/sdk",
     "@utxorpc/spec"

@@ -6,7 +6,7 @@
     },
     "type": "module",
     "dependencies": {
-        "@lucid-evolution/lucid": "0.4.29"
+        "@lucid-evolution/lucid": "^0.8.9"
     },
     "devDependencies": {
         "tsx": "4.20.5"

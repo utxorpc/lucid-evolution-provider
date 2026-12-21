@@ -1,10 +1,4 @@
 import {
-  Address,
-  Transaction as CoreTransaction,
-  TransactionInput,
-  TransactionOutput,
-} from "@anastasia-labs/cardano-multiplatform-lib-nodejs";
-import {
   Address as LucidAddress,
   Assets,
   Credential as LucidCredential,
@@ -24,6 +18,7 @@ import {
 } from "@lucid-evolution/core-types";
 import { fromHex, toHex } from "@lucid-evolution/core-utils";
 import {
+  CML,
   utxoToTransactionInput,
   utxoToTransactionOutput,
 } from "@lucid-evolution/lucid";
@@ -31,6 +26,28 @@ import {
 import { CardanoQueryClient, CardanoSubmitClient } from "@utxorpc/sdk";
 import type * as spec from "@utxorpc/spec";
 import { submit } from "@utxorpc/spec";
+
+/** Amounts are `BigInt` messages since spec 0.18. An absent amount is zero. */
+const toBigInt = (value?: spec.cardano.BigInt): bigint => {
+  switch (value?.bigInt.case) {
+    case "int":
+      return value.bigInt.value;
+    case "bigUInt":
+      return BigInt(`0x${toHex(value.bigInt.value) || "0"}`);
+    case "bigNInt":
+      return -1n - BigInt(`0x${toHex(value.bigInt.value) || "0"}`);
+    default:
+      return 0n;
+  }
+};
+
+/** The server rejects an asset name without its policy id. */
+const splitUnit = (
+  unit: Unit
+): [Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer> | undefined] => [
+  new Uint8Array(fromHex(unit.slice(0, 56))),
+  unit.length > 56 ? new Uint8Array(fromHex(unit.slice(56))) : undefined,
+];
 
 export class U5C implements Provider {
   private queryClient: CardanoQueryClient;
@@ -58,18 +75,18 @@ export class U5C implements Provider {
     tx: Transaction,
     additionalUTxOs?: UTxO[]
   ): Promise<EvalRedeemer[]> {
-    const coreTx = CoreTransaction.from_cbor_hex(tx);
+    const coreTx = CML.Transaction.from_cbor_hex(tx);
     additionalUTxOs?.forEach((utxo) => {
       const inputCbor = utxoToTransactionInput(utxo).to_cbor_hex();
       const outputCbor = utxoToTransactionOutput(utxo).to_canonical_cbor_hex();
-      coreTx.body().inputs().add(TransactionInput.from_cbor_hex(inputCbor));
-      coreTx.body().outputs().add(TransactionOutput.from_cbor_hex(outputCbor));
+      coreTx.body().inputs().add(CML.TransactionInput.from_cbor_hex(inputCbor));
+      coreTx.body().outputs().add(CML.TransactionOutput.from_cbor_hex(outputCbor));
     });
 
     const report = await this.submitClient.evalTx(
       fromHex(coreTx.to_cbor_hex())
     );
-    const evalResult = report.report[0].chain.value?.redeemers!;
+    const evalResult = report.report?.chain.value?.redeemers!;
     let evalRedeemers: EvalRedeemer[] = [];
     for (let i = 0; i < evalResult.length; i++) {
       const evalRedeemer: EvalRedeemer = {
@@ -112,7 +129,7 @@ export class U5C implements Provider {
     addressOrCredential: LucidAddress | LucidCredential
   ): Promise<UTxO[]> {
     if (typeof addressOrCredential === "string") {
-      const address = Address.from_bech32(addressOrCredential);
+      const address = CML.Address.from_bech32(addressOrCredential);
       const addressBytes = address.to_raw_bytes();
       const utxoSearchResult =
         await this.queryClient.searchUtxosByAddress(new Uint8Array(addressBytes));
@@ -156,16 +173,16 @@ export class U5C implements Provider {
     addressOrCredential: LucidAddress | LucidCredential,
     unit: Unit
   ): Promise<UTxO[]> {
-    const unitBytes = fromHex(unit);
+    const [policyId, assetName] = splitUnit(unit);
 
     if (typeof addressOrCredential === "string") {
-      const address = Address.from_bech32(addressOrCredential);
+      const address = CML.Address.from_bech32(addressOrCredential);
       const addressBytes = address.to_raw_bytes();
       const utxoSearchResult =
         await this.queryClient.searchUtxosByAddressWithAsset(
           new Uint8Array(addressBytes),
-          undefined,
-          new Uint8Array(unitBytes)
+          policyId,
+          assetName
         );
       return utxoSearchResult.map((result: any) => this._mapToUTxO(result));
     } else if (
@@ -180,14 +197,14 @@ export class U5C implements Provider {
       const utxoSearchResultPayment =
         await this.queryClient.searchUtxosByPaymentPartWithAsset(
           new Uint8Array(credentialBytes),
-          undefined,
-          new Uint8Array(unitBytes)
+          policyId,
+          assetName
         );
       const utxoSearchResultDelegation =
         await this.queryClient.searchUtxosByDelegationPartWithAsset(
           new Uint8Array(credentialBytes),
-          undefined,
-          new Uint8Array(unitBytes)
+          policyId,
+          assetName
         );
       const combinedResults = [
         ...utxoSearchResultPayment,
@@ -212,11 +229,11 @@ export class U5C implements Provider {
   }
 
   async getUtxoByUnit(unit: Unit): Promise<UTxO> {
-    const unitBytes = fromHex(unit);
+    const [policyId, assetName] = splitUnit(unit);
 
     const utxoSearchResult = await this.queryClient.searchUtxosByAsset(
-      undefined,
-      new Uint8Array(unitBytes)
+      policyId,
+      assetName
     );
 
     if (utxoSearchResult.length === 0) {
@@ -286,21 +303,21 @@ export class U5C implements Provider {
     if (!result.parsedValued?.address) {
       throw new Error("Invalid UTxO: Missing address.");
     }
-    const addressObject = Address.from_raw_bytes(result.parsedValued.address);
+    const addressObject = CML.Address.from_raw_bytes(result.parsedValued.address);
     const address = addressObject.to_bech32();
 
     const assets: Assets = {};
-    assets["lovelace"] = BigInt(result.parsedValued.coin);
+    assets["lovelace"] = toBigInt(result.parsedValued.coin);
 
     if (Array.isArray(result.parsedValued.assets)) {
       result.parsedValued.assets.forEach((asset: any) => {
         if (asset && asset.policyId && Array.isArray(asset.assets)) {
           const policyId = toHex(asset.policyId);
           asset.assets.forEach((subAsset: any) => {
-            if (subAsset && subAsset.name && subAsset.outputCoin) {
+            if (subAsset && subAsset.name && subAsset.quantity?.case === "outputCoin") {
               const assetName = toHex(subAsset.name);
               const unit = `${policyId}${assetName}`;
-              assets[unit] = BigInt(subAsset.outputCoin);
+              assets[unit] = toBigInt(subAsset.quantity.value);
             }
           });
         }
@@ -373,14 +390,14 @@ export class U5C implements Provider {
     rpcPParams: spec.cardano.PParams
   ): Promise<ProtocolParameters> {
     return {
-      minFeeA: Number(rpcPParams.minFeeCoefficient),
-      minFeeB: Number(rpcPParams.minFeeConstant),
+      minFeeA: Number(toBigInt(rpcPParams.minFeeCoefficient)),
+      minFeeB: Number(toBigInt(rpcPParams.minFeeConstant)),
       maxTxSize: Number(rpcPParams.maxTxSize),
       maxValSize: Number(rpcPParams.maxValueSize),
-      keyDeposit: rpcPParams.stakeKeyDeposit,
-      poolDeposit: rpcPParams.poolDeposit,
-      drepDeposit: rpcPParams.drepDeposit,
-      govActionDeposit: rpcPParams.governanceActionDeposit,
+      keyDeposit: toBigInt(rpcPParams.stakeKeyDeposit),
+      poolDeposit: toBigInt(rpcPParams.poolDeposit),
+      drepDeposit: toBigInt(rpcPParams.drepDeposit),
+      govActionDeposit: toBigInt(rpcPParams.governanceActionDeposit),
       priceMem: Number(
         rpcPParams.prices?.memory?.numerator! /
           rpcPParams.prices?.memory?.denominator!
@@ -391,24 +408,17 @@ export class U5C implements Provider {
       ),
       maxTxExMem: rpcPParams.maxExecutionUnitsPerTransaction?.memory!,
       maxTxExSteps: rpcPParams.maxExecutionUnitsPerTransaction?.steps!,
-      coinsPerUtxoByte: rpcPParams.coinsPerUtxoByte,
+      coinsPerUtxoByte: toBigInt(rpcPParams.coinsPerUtxoByte),
       collateralPercentage: Number(rpcPParams.collateralPercentage),
       maxCollateralInputs: Number(rpcPParams.maxCollateralInputs),
       minFeeRefScriptCostPerByte:
         rpcPParams.minFeeScriptRefCostPerByte?.numerator! /
         rpcPParams.minFeeScriptRefCostPerByte?.denominator!,
       costModels: {
-        PlutusV1: this._mapCostModel(rpcPParams.costModels?.plutusV1?.values!),
-        PlutusV2: this._mapCostModel(rpcPParams.costModels?.plutusV2?.values!),
-        PlutusV3: this._mapCostModel(rpcPParams.costModels?.plutusV3?.values!),
+        PlutusV1: rpcPParams.costModels!.plutusV1!.values.map(Number),
+        PlutusV2: rpcPParams.costModels!.plutusV2!.values.map(Number),
+        PlutusV3: rpcPParams.costModels!.plutusV3!.values.map(Number),
       },
     };
-  }
-  private _mapCostModel(costModel: bigint[]): Record<string, number> {
-    const costModelMap: Record<string, number> = {};
-    for (let i = 0; i < costModel.length; i++) {
-      costModelMap[i.toString()] = Number(costModel[i]);
-    }
-    return costModelMap;
   }
 }
