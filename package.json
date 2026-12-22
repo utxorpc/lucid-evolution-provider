@@ -17,7 +17,7 @@
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
-    "test": "node --import tsx --test --experimental-fetch src/test/u5c.test.ts",
+    "test": "node --import tsx --test --experimental-fetch src/test/mapping.test.ts src/test/u5c.test.ts",
     "lint": "eslint \"src/**/*.ts*\"",
     "clean": "rm -rf node_modules && rm -rf lib",
     "prepublish": "npm run build"
@@ -25,16 +25,12 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@lucid-evolution/core-types": "0.1.22",
-    "@lucid-evolution/core-utils": "^0.1.16",
-    "@lucid-evolution/lucid": "0.4.29",
-    "@lucid-evolution/plutus": "0.1.29",
-    "@lucid-evolution/provider": "0.1.90",
-    "@lucid-evolution/sign_data": "0.1.25",
-    "@lucid-evolution/utils": "0.1.66",
-    "@lucid-evolution/wallet": "0.1.72",
-    "@utxorpc/sdk": "0.7.0",
-    "@utxorpc/spec": "0.17.0"
+    "@lucid-evolution/core-types": "^0.5.2",
+    "@lucid-evolution/core-utils": "^0.2.2",
+    "@lucid-evolution/lucid": "^0.8.9",
+    "@lucid-evolution/utils": "^0.3.0",
+    "@utxorpc/sdk": "^0.9.0",
+    "@utxorpc/spec": "^0.19.2"
   },
   "devDependencies": {
     "@eslint/js": "9.35.0",
